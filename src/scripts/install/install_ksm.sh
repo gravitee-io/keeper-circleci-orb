@@ -64,8 +64,10 @@ getLatestVersion() {
   curl --silent "https://api.github.com/repos/Keeper-Security/secrets-manager/releases" | sed -n '/tag_name/{/ksm-cli/{s/^.*ksm-cli-\([0-9.]*\)",$/\1/p}}' | sort -V | tail -n 1
 }
 
+# Looks in the install dir only: the other steps call ${KSM_INSTALL_DIR}/ksm, and this /bin/sh step never sees
+# the PATH that BASH_ENV extends.
 isVersionAlreadyInstalled() {
-  command -v ksm >/dev/null 2>&1 && ksm version 2>&1 | grep "CLI Version: " | cut -d " " -f 3 | grep -q "${VERSION}$"
+  [ -x "${INSTALL_PATH}/ksm" ] && "${INSTALL_PATH}/ksm" version 2>&1 | grep "CLI Version: " | cut -d " " -f 3 | grep -q "${VERSION}$"
 }
 
 buildBinaryUrl() {
@@ -102,8 +104,8 @@ fetchBinary() {
   tar -xzf "${ARCHIVE}" -C "${TARGET}"
   rm -f "${ARCHIVE}"
 
-  # Update in the PATH
-  echo "export PATH=${PATH}:${TARGET}" >> "$BASH_ENV"
+  # $PATH is escaped so it expands when a later step sources BASH_ENV, keeping what earlier steps added to it.
+  echo "export PATH=\"\$PATH:${TARGET}\"" >> "$BASH_ENV"
 }
 
 # Downloads <url> into <file>. A failing or stalled download (5xx such as GitHub's 504, network error, less than
