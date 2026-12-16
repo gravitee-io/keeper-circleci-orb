@@ -138,3 +138,63 @@ EOF
   [ "$(cat /tmp/ksm_curl_calls)" -eq 1 ]
   rm -f /tmp/ksm_curl_calls
 }
+
+@test "fetchBinary should append the install dir to the PATH a later step has when it sources BASH_ENV" {
+  source ./src/scripts/install/install_ksm.sh
+  archive_src=$(mktemp -d)
+  target=$(mktemp -d)
+  touch "$archive_src/ksm"
+  download() { tar -czf "$2" -C "$archive_src" ksm; }
+  BASH_ENV=/tmp/bashenv
+
+  fetchBinary "https://example.com/ksm.tar.gz" "$target"
+
+  [ -f "$target/ksm" ]
+  # A step after install-node: its PATH starts with what that step prepended.
+  run env BASH_ENV= PATH="/opt/node/v22/bin:$PATH" sh -c '. /tmp/bashenv && echo "$PATH"'
+  [ "$output" == "/opt/node/v22/bin:$PATH:$target" ]
+  rm -rf "$archive_src" "$target"
+}
+
+fake_ksm() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\necho "CLI Version: %s"\n' "$2" > "$1/ksm"
+  chmod +x "$1/ksm"
+}
+
+@test "isVersionAlreadyInstalled should find the version in the install dir when the install dir is not on PATH" {
+  source ./src/scripts/install/install_ksm.sh
+  INSTALL_PATH=$(mktemp -d)
+  fake_ksm "$INSTALL_PATH" 1.3.0
+  VERSION=1.3.0
+
+  run isVersionAlreadyInstalled
+
+  [ "$status" -eq 0 ]
+  rm -rf "$INSTALL_PATH"
+}
+
+@test "isVersionAlreadyInstalled should fail when the install dir holds another version" {
+  source ./src/scripts/install/install_ksm.sh
+  INSTALL_PATH=$(mktemp -d)
+  fake_ksm "$INSTALL_PATH" 1.2.0
+  VERSION=1.3.0
+
+  run isVersionAlreadyInstalled
+
+  [ "$status" -eq 1 ]
+  rm -rf "$INSTALL_PATH"
+}
+
+@test "isVersionAlreadyInstalled should fail when the version is on PATH but not in the install dir" {
+  source ./src/scripts/install/install_ksm.sh
+  INSTALL_PATH=$(mktemp -d)
+  on_path=$(mktemp -d)
+  fake_ksm "$on_path" 1.3.0
+  VERSION=1.3.0
+
+  PATH="$on_path:$PATH" run isVersionAlreadyInstalled
+
+  [ "$status" -eq 1 ]
+  rm -rf "$INSTALL_PATH" "$on_path"
+}
